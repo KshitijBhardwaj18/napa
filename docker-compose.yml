@@ -1,0 +1,21 @@
+services:
+  napatech-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: napatech-app
+    ports:
+      - '3000:3000'
+      - '3001:3001'
+      - '3002:3002'
+    env_file:
+      - apps/web/.env
+      - apps/server/.env
+      - apps/admin/.env
+    restart: on-failure:5
+    networks:
+      - app_network
+
+networks:
+  app_network:
+    driver: bridge

@@ -1,0 +1,65 @@
+import { ChatMessage } from './ChatMessage';
+import { ChatStatus, UIMessage } from 'ai';
+import { useRef, useEffect, useMemo } from 'react';
+import { cn } from '@repo/ui/lib/utils';
+import MessageLoading from './MessageLoading';
+import ErrorMessage from './ErrorMessage';
+
+interface ChatMessagesProps {
+  messages: UIMessage[];
+  status: ChatStatus;
+  error?: Error;
+  compact?: boolean;
+}
+
+const ChatMessages = ({ messages, status, error, compact = false }: ChatMessagesProps) => {
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  };
+
+  const showLoading = useMemo(() => {
+    return (
+      (status === 'submitted' || status === 'streaming') &&
+      messages.length > 0 &&
+      (messages[messages.length - 1]?.parts?.length ?? 0) <= 1
+    );
+  }, [status, messages]);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages.length]);
+
+  const lastMessage = useMemo(() => {
+    return messages.length > 0 ? messages[messages.length - 1] : null;
+  }, [messages]);
+
+  return (
+    <div className='mx-auto w-full flex-1 overflow-y-auto px-4 pt-4 md:mt-0'>
+      <div className='mx-auto flex min-w-0 flex-col gap-4'>
+        {messages?.map((message, index) => (
+          <div key={message.id || index} className={cn(lastMessage?.id === message.id ? 'min-h-[50vh]' : '')}>
+            <ChatMessage
+              compact={compact}
+              key={message.id || index}
+              message={message}
+              showLoading={showLoading && index === messages.length - 1}
+            />
+            {index === messages.length - 1 && (
+              <>
+                {showLoading && <MessageLoading />}
+                {error && <ErrorMessage error={error?.message ?? 'An error occurred'} />}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+      <div ref={messagesEndRef} className='min-h-[24px] min-w-[24px] shrink-0' />
+    </div>
+  );
+};
+
+export default ChatMessages;

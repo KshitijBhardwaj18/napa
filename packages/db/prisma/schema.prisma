@@ -1,0 +1,895 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PRIMARY
+  DELEGATE
+}
+
+enum AuthenticationMethod {
+  TEXT
+  EMAIL
+}
+
+enum DelegatePermissionLevel {
+  FULL_VIEW
+  EDIT_ACCESS
+  LIMITED_VIEW
+}
+
+enum DelegateStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+}
+
+enum AccountConnectionType {
+  PLAID
+  MANUAL
+}
+
+enum RiskLevel {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AccountHealthStatus {
+  HEALTHY
+  UNHEALTHY
+  NEEDS_ATTENTION
+}
+
+enum PlaidItemStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AccountType {
+  BANK
+  INVESTMENT
+  LIABILITY
+  INSURANCE
+  REAL_ESTATE
+  INVESTMENT_PRETAX
+  OTHER
+}
+
+enum AccountSubtype {
+  // Bank Account Subtypes
+  CHECKING
+  SAVINGS
+  MONEY_MARKET
+  CD
+
+  // Investment Account Subtypes
+  SECURITIES
+  CRYPTO
+
+  // Investment Pre-Tax Account Subtypes
+  K_401
+  B_403
+  B_457
+  TRADITIONAL_IRA
+  ROTH_IRA
+  SEP_IRA
+  SIMPLE_IRA
+
+  // Liability Account Subtypes
+  MORTGAGE
+  CREDIT_CARD
+  LOAN
+
+  // Life Insurance Account Subtypes
+  TERM_LIFE
+  WHOLE_LIFE
+  UNIVERSAL_LIFE
+  VARIABLE_LIFE
+
+  // Real Estate Account Subtypes
+  RENTAL_PROPERTY
+  PRIMARY_RESIDENCE
+
+  // Other Account Subtypes
+  OTHER
+}
+
+enum OwnershipType {
+  INDIVIDUAL
+  JOINT
+  CUSTODIAL
+  TRUST
+  BUSINESS
+}
+
+enum AlertType {
+  TRANSACTION
+  ACCOUNT
+}
+
+enum PasswordStrength {
+  WEAK
+  MEDIUM
+  STRONG
+}
+
+enum UserDeletionStatus {
+  ACTIVE
+  PENDING
+  DELETED
+}
+
+enum DocumentType {
+  PRIVACY_POLICY
+  TERMS_AND_CONDITIONS
+}
+
+enum AuditLogCategory {
+  AUTH
+  FINANCIAL_ACCOUNT
+  ALERT
+  DELEGATE_ACCESS
+  ACCOUNT
+  LEGAL
+}
+
+enum AdminAuditLogCategory {
+  USER_MANAGEMENT
+  DELEGATE_MANAGEMENT
+  DOCUMENT_MANAGEMENT
+  RESOURCE_MANAGEMENT
+  ADMIN_USER_MANAGEMENT
+}
+
+model Otp {
+  id        String               @id @default(uuid()) @db.Uuid
+  method    AuthenticationMethod
+  email     String?
+  phone     String?
+  otp       String
+  expiresAt DateTime
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  @@index([method, email, phone])
+  @@map("otps")
+}
+
+model User {
+  id          String  @id @default(uuid()) @db.Uuid
+  email       String  @unique
+  firstName   String?
+  lastName    String?
+  phoneNumber String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  userAuth                UserAuth?
+  chats                   Chat[]
+  invitedDelegates        Delegate[]               @relation("Inviter")
+  delegate                Delegate?                @relation("Delegate")
+  accounts                Account[]
+  plaidItems              PlaidItem[]
+  transactions            Transaction[]
+  alerts                  Alert[]
+  userMetadata            UserMetadata?
+  userProfile             UserProfile?
+  profileChangeHistory    ProfileChangeHistory[]
+  notificationPreferences NotificationPreferences?
+  userDeletionRequest     UserDeletionRequest?
+  actorAuditLogs          AuditLog[]               @relation("ActorAuditLogs")
+  targetAuditLogs         AuditLog[]               @relation("TargetAuditLogs")
+  financialReports        FinancialReport[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model UserProfile {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+
+  // Profile Info
+  dateOfBirth DateTime?
+
+  // Address Info
+  street  String?
+  city    String?
+  state   String?
+  zipCode String?
+
+  // Financial Advisor Info
+  financialAdvisorName  String?
+  financialAdvisorPhone String?
+  financialAdvisorEmail String?
+
+  // Power of Attorney Info
+  powerOfAttorneyName  String?
+  powerOfAttorneyPhone String?
+  powerOfAttorneyEmail String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model ProfileChangeHistory {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+
+  activity Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("profile_change_history")
+}
+
+model NotificationPreferences {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+
+  emailNotifications Boolean @default(false)
+  textNotifications  Boolean @default(false)
+
+  accountUpdateNotifications    Boolean @default(false)
+  financialAlertNotifications    Boolean @default(false)
+  monthlyReportNotifications    Boolean @default(false)
+  permissionChangeNotifications Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("notification_preferences")
+}
+
+model UserAuth {
+  id                     String                @id @default(uuid()) @db.Uuid
+  userId                 String                @unique @db.Uuid
+  role                   UserRole              @default(PRIMARY)
+  passwordHash           String?
+  passwordResetToken     String?
+  passwordResetExpiresAt DateTime?
+  passwordStrength       PasswordStrength?
+  twoFactorEnabled       Boolean               @default(false)
+  twoFactorMethod        AuthenticationMethod?
+  isVerified             Boolean               @default(false)
+  plaidAccessToken       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_auths")
+}
+
+model Delegate {
+  id        String @id @default(uuid()) @db.Uuid
+  inviterId String @db.Uuid
+  userId    String @db.Uuid
+
+  relationship    String
+  status          DelegateStatus
+  permissionLevel DelegatePermissionLevel
+  inviteCode      String                  @unique @default(uuid())
+  expiresAt       DateTime
+
+  invitedAt    DateTime  @default(now())
+  registeredAt DateTime?
+  revokedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  inviter User @relation(fields: [inviterId], references: [id], name: "Inviter", onDelete: Cascade)
+  user    User @relation(fields: [userId], references: [id], name: "Delegate", onDelete: Cascade)
+
+  @@unique([userId, inviterId])
+  @@unique([userId])
+  @@index([inviterId])
+  @@map("delegates")
+}
+
+model PlaidItem {
+  id                    String          @id @default(uuid()) @db.Uuid
+  userId                String          @db.Uuid
+  accessToken           String
+  itemIdentifier        String          @unique
+  institutionIdentifier String
+  institutionName       String
+  status                PlaidItemStatus
+  transactionCursor     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  plaidAccounts PlaidAccount[]
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([accessToken])
+  @@index([itemIdentifier])
+  @@index([institutionIdentifier])
+  @@index([status])
+  @@index([userId])
+  @@map("plaid_items")
+}
+
+model Account {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+
+  connectionType         AccountConnectionType
+  type                   AccountType
+  subtype                AccountSubtype
+  healthStatus           AccountHealthStatus   @default(HEALTHY)
+  completenessPercentage Int                   @default(50)
+  healthScore            Int                   @default(0)
+  lastSyncAt             DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  plaidAccount            PlaidAccount?
+  bankAccount             BankAccount?
+  investmentAccount       InvestmentAccount?
+  investmentPreTaxAccount InvestmentPreTaxAccount?
+  liabilityAccount        LiabilityAccount?
+  lifeInsuranceAccount    LifeInsuranceAccount?
+  realEstateAccount       RealEstateAccount?
+  transactions            Transaction[]
+  alerts                  Alert[]
+
+  @@index([userId])
+  @@index([updatedAt])
+  @@map("accounts")
+}
+
+model PlaidAccount {
+  id          String @id @default(uuid()) @db.Uuid
+  accountId   String @db.Uuid
+  plaidItemId String @db.Uuid
+
+  accountName           String
+  institutionName       String
+  institutionIdentifier String
+  accountIdentifier     String
+  accountNumber         String?
+  maskedAccountNumber   String
+  currentBalance        Float
+  availableBalance      Float?
+  currency              String
+  type                  String
+  subtype               String
+
+  lastSyncedAt DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  plaidItem PlaidItem @relation(fields: [plaidItemId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, institutionIdentifier, maskedAccountNumber, type, subtype])
+  @@unique([accountId])
+  @@map("plaid_accounts")
+}
+
+model BankAccount {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+
+  // Basic information
+  accountName      String
+  institutionName  String
+  currentBalance   Float
+  availableBalance Float?
+
+  // Details
+  accountNumber            String?
+  institutionRoutingNumber String?
+  accountHolderName        String
+  ownershipType            OwnershipType
+  jointAccountHolderName   String?
+  beneficiaries            String?
+  interestRate             Float?
+  minimumBalance           Float?
+  lowBalanceFee            Float?
+  monthlyFee               Float?
+
+  // CD Specific
+  maturityDate DateTime?
+  termInMonths Int?
+  autoRenewal  Boolean?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId])
+  @@map("bank_accounts")
+}
+
+model InvestmentAccount {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+
+  // Basic information
+  accountName      String
+  institutionName  String
+  currentBalance   Float
+  availableBalance Float?
+
+  // Details
+  accountNumber          String?
+  accountHolderName      String
+  ownershipType          OwnershipType
+  jointAccountHolderName String?
+  beneficiaries          String?
+  yearToDateReturn       Float?
+  managementFee          Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId])
+  @@map("investment_accounts")
+}
+
+model InvestmentPreTaxAccount {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+
+  // Basic information
+  accountName      String
+  institutionName  String
+  currentBalance   Float
+  availableBalance Float?
+  rmdStatus        String?
+
+  // Details
+  accountNumber         String?
+  ownershipType         OwnershipType
+  beneficiaries         String?
+  employerOrPlanSponsor String?
+  vestingStatus         String?
+
+  // Traditional IRA Specific
+  lastContributionDate DateTime?
+  contributionType     String?
+
+  // Roth IRA Specific
+  annualEmployerMatchRate Float?
+  employerMatchRate       String?
+  annualContributionLimit Float?
+  currentYearContributons Float?
+  expectedRetirementDate  DateTime?
+  vestingSchedule         String?
+
+  // 457b Specific
+  penaltyExemptionEligibility String?
+
+  // SEP IRA Specific
+  employerContributionRate String?
+
+  // SIMPLE IRA Specific
+  contributionDeadlines DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId])
+  @@map("investment_pre_tax_accounts")
+}
+
+model LiabilityAccount {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+
+  // Basic information
+  accountName      String
+  institutionName  String
+  currentBalance   Float
+  availableBalance Float?
+
+  // Details
+  accountNumber          String?
+  ownershipType          OwnershipType
+  jointAccountHolderName String?
+  creditLimit            Float?
+  expirationDate         DateTime?
+  purchaseAPR            Float?
+  cashAdvanceAPR         Float?
+  cashAdvanceLimit       Float?
+  nextPaymentDueDate     DateTime?
+  annualFee              Float?
+  lateFee                Float?
+
+  // mortgage specific
+  originalLoanAmount Float?
+  annualInterestRate Float?
+  monthlyPayment     Float?
+  termInYears        Int?
+  propertyValue      Float?
+  escrowBalance      Float?
+  propertyAddress    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId])
+  @@map("liability_accounts")
+}
+
+model LifeInsuranceAccount {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+
+  // Basic information
+  accountName     String
+  institutionName String
+  policyNumber    String
+
+  // Details
+  ownershipType          OwnershipType
+  beneficiaries          String?
+  coverageAmount         Float
+  cashValue              Float?
+  monthlyPremium         Float
+  policyStartDate        DateTime
+  policyEndDate          DateTime?
+  lastPremiumPaymentDate DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId])
+  @@map("life_insurance_accounts")
+}
+
+model RealEstateAccount {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+
+  // Details
+  ownershipType       OwnershipType
+  purchasePrice       Float
+  currentValue        Float?
+  annualPropertyTaxes Float?
+  annualHOAFees       Float?
+  purchaseDate        DateTime
+  lastAppraisalDate   DateTime?
+  propertyAddress     String?
+
+  // lease info
+  tenantName          String?
+  monthlyRent         Float?
+  leaseStartDate      DateTime?
+  leaseEndDate        DateTime?
+  annualManagementFee Float?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId])
+  @@map("real_estate_accounts")
+}
+
+model Transaction {
+  id                 String @id @default(uuid()) @db.Uuid
+  accountId          String @db.Uuid
+  userId             String @db.Uuid
+  plaidTransactionId String
+
+  amount             Float
+  isoCurrencyCode    String?
+  date               DateTime
+  datetime           DateTime?
+  location           Json?
+  merchantName       String?
+  description        String?
+  pending            Boolean   @default(false)
+  accountOwner       String?
+  authorizedDate     DateTime?
+  authorizedDateTime DateTime?
+  paymentChannel     String
+  transactionCode    String?
+  category           String?
+  detailedCategory   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alerts  Alert[]
+
+  @@unique([plaidTransactionId])
+  @@index([accountId])
+  @@index([userId])
+  @@index([date])
+  @@index([amount])
+  @@index([merchantName])
+  @@index([category])
+  @@index([description])
+  @@index([paymentChannel])
+  @@map("transactions")
+}
+
+model Alert {
+  id              String    @id @default(uuid()) @db.Uuid
+  transactionId   String?   @db.Uuid
+  accountId       String?   @db.Uuid
+  alertType       AlertType @default(TRANSACTION)
+  userId          String    @db.Uuid
+  riskLevel       RiskLevel
+  title           String?
+  description     String?
+  isResolved      Boolean   @default(false)
+  resolvedAt      DateTime?
+  resolutionNotes Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // Relations
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account     Account?     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId, userId])
+  @@index([accountId, userId])
+  @@index([transactionId, accountId, userId])
+  @@index([transactionId])
+  @@index([accountId])
+  @@index([userId])
+  @@index([riskLevel, userId])
+  @@index([alertType, userId])
+  @@index([alertType, riskLevel, userId])
+  @@map("alerts")
+}
+
+model Chat {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  title  String @default("New Chat")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatMessages ChatMessage[]
+
+  @@index([userId])
+  @@index([updatedAt])
+  @@map("chats")
+}
+
+model ChatMessage {
+  id          String   @id @default(uuid()) @db.Uuid
+  chatId      String   @db.Uuid
+  role        String
+  parts       Json?
+  attachments Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId])
+  @@index([updatedAt])
+  @@map("chat_messages")
+}
+
+model Resource {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  category    String
+  url         String
+  imageUrl    String?
+  imageKey    String?
+  timeToRead  Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([title])
+  @@map("resources")
+}
+
+model AccountSnapshot {
+  id        String @id @default(uuid()) @db.Uuid
+  accountId String @db.Uuid
+  userId    String @db.Uuid
+
+  type            AccountType
+  subtype         AccountSubtype
+  currentValue    Float
+  accountName     String?
+  institutionName String?
+  accountNumber   String?
+  interestRate    Float?
+
+  yearToDateReturn Float?
+
+  creditLimit Float?
+
+  monthlyPremium Float?
+
+  snapshotDate DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, snapshotDate])
+  @@index([userId])
+  @@map("account_snapshots")
+}
+
+model UserMetadata {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+
+  showBalance              Boolean   @default(true)
+  hasAcceptedAITerms       Boolean   @default(false)
+  aiTermsAcceptedAt        DateTime?
+  acceptedTermsVersionId   String?   @db.Uuid
+  acceptedPrivacyVersionId String?   @db.Uuid
+  documentsAcceptedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_metadata")
+}
+
+model UserDeletionRequest {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+
+  status      UserDeletionStatus @default(PENDING)
+  requestedAt DateTime           @default(now())
+  deleteAfter DateTime
+  deletedAt   DateTime?
+  reason      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, deleteAfter])
+  @@map("user_deletion_requests")
+}
+
+model AdminUser {
+  id        String  @id @default(uuid()) @db.Uuid
+  email     String  @unique
+  firstName String?
+  lastName  String?
+
+  // Relations
+  adminAuditLogs AdminAuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@map("admin_users")
+}
+
+model DocumentVersion {
+  id            String       @id @default(uuid()) @db.Uuid
+  documentType  DocumentType
+  version       Int
+  effectiveDate DateTime
+
+  documentUrl String?
+  documentKey String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([documentType, version])
+  @@index([documentType])
+  @@index([documentType, version])
+  @@map("document_versions")
+}
+
+model AuditLog {
+  id           String           @id @default(uuid()) @db.Uuid
+  activity     String
+  category     AuditLogCategory
+  actorUserId  String           @db.Uuid
+  targetUserId String?          @db.Uuid
+  metadata     Json?
+  ipAddress    String?
+  location     String?
+
+  createdAt DateTime @default(now())
+
+  actorUser  User  @relation("ActorAuditLogs", fields: [actorUserId], references: [id], onDelete: Cascade)
+  targetUser User? @relation("TargetAuditLogs", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId])
+  @@index([targetUserId])
+  @@index([category])
+  @@map("audit_logs")
+}
+
+model AdminAuditLog {
+  id       String                @id @default(uuid()) @db.Uuid
+  adminId  String                @db.Uuid
+  activity String
+  category AdminAuditLogCategory
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([category])
+  @@map("admin_audit_logs")
+}
+
+model FinancialReport {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  reportDate DateTime
+  s3Key      String
+  s3Url      String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, reportDate])
+  @@map("financial_reports")
+}
